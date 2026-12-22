@@ -108,7 +108,8 @@ export function buildPost(renderer, scene, camera, width, height) {
   const renderPass = new RenderPass(scene, camera);
   composer.addPass(renderPass);
 
-  const bloom = new UnrealBloomPass(new THREE.Vector2(width, height), 0.24, 0.55, 1.0);
+  // bloom at half resolution — 4x cheaper, visually near-identical after upsampling
+  const bloom = new UnrealBloomPass(new THREE.Vector2(width / 2, height / 2), 0.24, 0.55, 1.0);
   composer.addPass(bloom);
 
   const output = new OutputPass();
@@ -122,6 +123,8 @@ export function buildPost(renderer, scene, camera, width, height) {
 
   function setSize(w, h, pixelRatio) {
     composer.setSize(w, h);
+    // composer.setSize resets every pass to full res — re-halve the bloom
+    bloom.setSize((w * pixelRatio) / 2, (h * pixelRatio) / 2);
     fxaa.material.uniforms.resolution.value.set(1 / (w * pixelRatio), 1 / (h * pixelRatio));
     cinema.material.uniforms.uResolution.value.set(w * pixelRatio, h * pixelRatio);
   }

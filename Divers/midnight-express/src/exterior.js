@@ -48,51 +48,86 @@ function mergeGeos(geos) {
   return out;
 }
 
+function mergeColored(parts) {
+  // parts: [{ geo, color: [r,g,b] }] — merges into one geometry with a color attribute
+  const geos = parts.map(p => (p.geo.index ? p.geo.toNonIndexed() : p.geo));
+  let total = 0;
+  geos.forEach(g => total += g.attributes.position.count);
+  const pos = new Float32Array(total * 3);
+  const norm = new Float32Array(total * 3);
+  const uv = new Float32Array(total * 2);
+  const col = new Float32Array(total * 3);
+  let o = 0;
+  parts.forEach((p, pi) => {
+    const g = geos[pi];
+    const n = g.attributes.position.count;
+    pos.set(g.attributes.position.array, o * 3);
+    norm.set(g.attributes.normal.array, o * 3);
+    if (g.attributes.uv) uv.set(g.attributes.uv.array, o * 2);
+    for (let i = 0; i < n; i++) {
+      col[(o + i) * 3] = p.color[0];
+      col[(o + i) * 3 + 1] = p.color[1];
+      col[(o + i) * 3 + 2] = p.color[2];
+    }
+    o += n;
+  });
+  const out = new THREE.BufferGeometry();
+  out.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  out.setAttribute('normal', new THREE.BufferAttribute(norm, 3));
+  out.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  out.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  return out;
+}
+
 function makeTreeGeometry() {
+  // one geometry, vertex-coloured: dark foliage tiers + snow-laden caps
   const parts = [];
-  const trunk = new THREE.CylinderGeometry(0.07, 0.11, 1.3, 6);
-  trunk.translate(0, 0.65, 0);
-  parts.push(trunk);
-  const cones = [
-    { r: 1.05, h: 1.7, y: 1.55 },
-    { r: 0.78, h: 1.5, y: 2.45 },
-    { r: 0.52, h: 1.3, y: 3.25 },
+  const trunk = new THREE.CylinderGeometry(0.07, 0.12, 1.4, 6);
+  trunk.translate(0, 0.7, 0);
+  parts.push({ geo: trunk, color: [0.14, 0.09, 0.06] });
+  const layers = [
+    { r: 1.18, h: 1.5, y: 1.30 },
+    { r: 0.98, h: 1.4, y: 2.10 },
+    { r: 0.78, h: 1.3, y: 2.85 },
+    { r: 0.58, h: 1.2, y: 3.55 },
+    { r: 0.36, h: 1.0, y: 4.15 },
   ];
   const jr = mulberry32(55);
-  for (const c of cones) {
-    const g = new THREE.ConeGeometry(c.r, c.h, 9, 2);
+  layers.forEach((c, li) => {
+    const g = new THREE.ConeGeometry(c.r, c.h, 11, 2);
     // organic irregularity: jitter the silhouette
     const p = g.attributes.position;
     for (let i = 0; i < p.count; i++) {
       const px = p.getX(i), py = p.getY(i), pz = p.getZ(i);
       const radial = Math.sqrt(px * px + pz * pz);
       if (radial > 0.01) {
-        const j = 0.82 + jr() * 0.36;
+        const j = 0.80 + jr() * 0.40;
         p.setX(i, px * j);
         p.setZ(i, pz * j);
-        p.setY(i, py + (jr() - 0.5) * 0.10);
+        p.setY(i, py + (jr() - 0.5) * 0.12);
       }
     }
     g.computeVertexNormals();
     g.translate(0, c.y, 0);
-    parts.push(g);
-  }
-  return mergeGeos(parts);
-}
-
-function makeTreeSnowGeometry() {
-  const parts = [];
-  const cones = [
-    { r: 1.05, h: 1.7, y: 1.55 },
-    { r: 0.78, h: 1.5, y: 2.45 },
-    { r: 0.52, h: 1.3, y: 3.25 },
-  ];
-  for (const c of cones) {
-    const g = new THREE.ConeGeometry(c.r * 0.92, c.h * 0.30, 9, 1, true);
-    g.translate(0, c.y + c.h * 0.34, 0);
-    parts.push(g);
-  }
-  return mergeGeos(parts);
+    const shade = 0.85 + li * 0.06;
+    parts.push({ geo: g, color: [0.045 * shade, 0.115 * shade, 0.075 * shade] });
+    // snow resting on the upper branches
+    const s = new THREE.ConeGeometry(c.r * 0.86, c.h * 0.34, 9, 1, true);
+    const sp = s.attributes.position;
+    for (let i = 0; i < sp.count; i++) {
+      const px = sp.getX(i), pz = sp.getZ(i);
+      const radial = Math.sqrt(px * px + pz * pz);
+      if (radial > 0.01) {
+        const j = 0.85 + jr() * 0.3;
+        sp.setX(i, px * j);
+        sp.setZ(i, pz * j);
+      }
+    }
+    s.computeVertexNormals();
+    s.translate(0, c.y + c.h * 0.36, 0);
+    parts.push({ geo: s, color: [0.60, 0.68, 0.80] });
+  });
+  return mergeColored(parts);
 }
 
 function makePoleGeometry() {
@@ -115,12 +150,12 @@ function makePoleGeometry() {
 }
 
 /* tileable mountain range: height is periodic in z with period MTN_WRAP */
-function makeRange({ width, height, baseY, seed, segZ = 380, segX = 40 }) {
+function makeRange({ width, height, baseY, seed, segZ = 380, segX = 40, centerX = 0 }) {
   const geo = new THREE.PlaneGeometry(width, MTN_WRAP, segX, segZ);
   geo.rotateX(-Math.PI / 2); // plane in XZ, "width" along x, length along z
   const pos = geo.attributes.position;
-  const colors = new Float32Array(pos.count * 3);
   const k = 9.0;
+  const heights = new Float32Array(pos.count);
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i), z = pos.getZ(i);
     const ang = z / MTN_WRAP * Math.PI * 2;
@@ -144,17 +179,51 @@ function makeRange({ width, height, baseY, seed, segZ = 380, segX = 40 }) {
     const detail = fbm2(x * 0.02 + seed, z * 0.02, 3) * 0.10;
     const y = baseY + (h * 0.85 + detail + 0.12) * height * profile;
     pos.setY(i, y);
-    // vertex color by altitude & steepness (approximated via profile & h)
-    const snowLine = 0.42 + 0.1 * noise2(x * 0.01, z * 0.01);
-    const t = smoothstep(snowLine, snowLine + 0.25, h * profile + 0.1);
-    const rock = [0.10 + 0.05 * h, 0.12 + 0.05 * h, 0.18 + 0.06 * h];
-    const snow = [0.48 + 0.18 * h, 0.55 + 0.16 * h, 0.68 + 0.14 * h];
-    colors[i * 3] = lerp(rock[0], snow[0], t);
-    colors[i * 3 + 1] = lerp(rock[1], snow[1], t);
-    colors[i * 3 + 2] = lerp(rock[2], snow[2], t);
+    heights[i] = (y - baseY) / height;
+  }
+  geo.computeVertexNormals();
+  // colour by slope, altitude and noise: steep faces bare rock, gentle high
+  // faces snow, low gentle foothills darkened by distant forest
+  const nrm = geo.attributes.normal;
+  const colors = new Float32Array(pos.count * 3);
+  const rock = [0.11, 0.13, 0.18];
+  const forest = [0.022, 0.05, 0.038];
+  // baked aerial perspective: blend toward the horizon colour by distance
+  // from the track (ranges run parallel to it), stronger near the base so
+  // the range meets the fogged valley floor seamlessly. Material fog is
+  // disabled — this keeps rock/snow detail readable at night.
+  const horizon = new THREE.Color(0x0b1226);
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i), z = pos.getZ(i);
+    const slope = nrm.getY(i);              // 1 = flat, 0 = vertical
+    const alt = heights[i];
+    const n1 = fbm2(x * 0.015 + seed, z * 0.015, 3);
+    const rockiness = smoothstep(0.78, 0.42, slope + n1 * 0.12);
+    const snowLine = 0.22 + 0.14 * n1;
+    let snowAmt = smoothstep(snowLine, snowLine + 0.22, alt) * (1 - rockiness);
+    snowAmt = clamp(snowAmt + (1 - rockiness) * 0.25 * smoothstep(0.1, 0.3, alt), 0, 1);
+    // distant forest carpet on low, gentle foothills
+    const forestAmt = (1 - smoothstep(0.04, 0.20, alt))
+      * smoothstep(0.55, 0.8, slope)
+      * smoothstep(0.35, 0.6, fbm2(x * 0.03 + seed * 2, z * 0.03, 3) + 0.5);
+    let r = lerp(rock[0], 0.62 + 0.16 * n1, snowAmt);
+    let g = lerp(rock[1], 0.69 + 0.15 * n1, snowAmt);
+    let b = lerp(rock[2], 0.82 + 0.12 * n1, snowAmt);
+    r = lerp(r, forest[0], forestAmt * 0.85);
+    g = lerp(g, forest[1], forestAmt * 0.85);
+    b = lerp(b, forest[2], forestAmt * 0.85);
+    // moonlit tops catch a little more light
+    const moonBoost = 1 + 0.18 * smoothstep(0.3, 0.9, alt);
+    r *= moonBoost; g *= moonBoost; b *= moonBoost;
+    // baked aerial perspective
+    const dist = Math.abs(centerX + x);
+    const blend = clamp((dist - 60) / 1400 + (1 - smoothstep(0.0, 0.25, alt)) * 0.35, 0, 0.92);
+    r = lerp(r, horizon.r, blend);
+    g = lerp(g, horizon.g, blend);
+    b = lerp(b, horizon.b, blend);
+    colors[i * 3] = r; colors[i * 3 + 1] = g; colors[i * 3 + 2] = b;
   }
   geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-  geo.computeVertexNormals();
   return geo;
 }
 
@@ -211,6 +280,92 @@ function makeStoneTexture(size = 512) {
     }
   }
   return canvasTexture(c);
+}
+
+function makeIceTextures(size = 512) {
+  const r = mulberry32(9182);
+  // colour map: deep ice with cracks and wind-blown snow patches
+  const c = paintPixels(size, size, (x, y) => {
+    const deep = fbm2(x * 0.008, y * 0.008, 4);
+    const patch = smoothstep(0.55, 0.75, fbm2(x * 0.012 + 31, y * 0.012, 4));
+    const l = 0.75 + 0.35 * deep;
+    // ice blue darkens in the deep middle, snow patches whiten
+    let rr = 46 * l, gg = 62 * l, bb = 84 * l;
+    rr = lerp(rr, 150, patch); gg = lerp(gg, 162, patch); bb = lerp(bb, 180, patch);
+    return [clamp(rr, 0, 255), clamp(gg, 0, 255), clamp(bb, 0, 255)];
+  });
+  const ctx = c.getContext('2d');
+  // cracks: branching white fractures
+  ctx.lineCap = 'round';
+  const crack = (x, y, ang, len, depth, width) => {
+    if (depth <= 0 || len < 3) return;
+    const nx = x + Math.cos(ang) * len, ny = y + Math.sin(ang) * len;
+    ctx.strokeStyle = `rgba(190, 214, 238, ${0.10 + depth * 0.05})`;
+    ctx.lineWidth = width;
+    ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(nx, ny); ctx.stroke();
+    const n = 1 + Math.floor(r() * 3);
+    for (let i = 0; i < n; i++) {
+      crack(nx, ny, ang + (r() - 0.5) * 1.3, len * (0.5 + r() * 0.4), depth - 1, Math.max(0.5, width * 0.6));
+    }
+  };
+  for (let i = 0; i < 26; i++) {
+    crack(r() * size, r() * size, r() * Math.PI * 2, 20 + r() * 50, 5, 1.6);
+  }
+  // roughness map: clear ice smooth, cracks & snow rough
+  const rc = paintPixels(size, size, (x, y) => {
+    const patch = smoothstep(0.55, 0.75, fbm2(x * 0.012 + 31, y * 0.012, 4));
+    const l = lerp(0.06, 0.85, patch) + 0.05 * fbm2(x * 0.05, y * 0.05, 2);
+    const v = clamp(l, 0, 1) * 255;
+    return [v, v, v];
+  });
+  const rctx = rc.getContext('2d');
+  rctx.lineCap = 'round';
+  const r2 = mulberry32(9182);
+  const crackR = (x, y, ang, len, depth, width) => {
+    if (depth <= 0 || len < 3) return;
+    const nx = x + Math.cos(ang) * len, ny = y + Math.sin(ang) * len;
+    rctx.strokeStyle = 'rgba(160, 160, 160, 0.5)';
+    rctx.lineWidth = width;
+    rctx.beginPath(); rctx.moveTo(x, y); rctx.lineTo(nx, ny); rctx.stroke();
+    const n = 1 + Math.floor(r2() * 3);
+    for (let i = 0; i < n; i++) {
+      crackR(nx, ny, ang + (r2() - 0.5) * 1.3, len * (0.5 + r2() * 0.4), depth - 1, Math.max(0.5, width * 0.6));
+    }
+  };
+  for (let i = 0; i < 26; i++) {
+    crackR(r2() * size, r2() * size, r2() * Math.PI * 2, 20 + r2() * 50, 5, 1.6);
+  }
+  const map = canvasTexture(c);
+  const rough = canvasTexture(rc, { srgb: false });
+  return { map, rough };
+}
+
+/* view-dependent sparkle for snow materials: micro-facet glints that
+   twinkle as the camera moves, fogged with distance */
+function addSnowSparkle(mat, strength = 0.55) {
+  mat.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vSparklePos;')
+      .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvSparklePos = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>
+        varying vec3 vSparklePos;
+        float sparkleHash(vec2 p){
+          p = fract(p * vec2(123.34, 456.21));
+          p += dot(p, p + 45.32);
+          return fract(p.x * p.y);
+        }`)
+      .replace('#include <fog_fragment>', `
+        {
+          vec2 cell = floor(vSparklePos.xz * 24.0 + vSparklePos.y * 7.0);
+          float h = sparkleHash(cell);
+          float facing = pow(max(dot(normalize(vViewPosition), normal), 0.0), 6.0);
+          float glint = step(0.972, h) * facing;
+          gl_FragColor.rgb += vec3(0.65, 0.78, 1.0) * glint * ${strength.toFixed(2)};
+        }
+        #include <fog_fragment>`);
+  };
+  mat.customProgramCacheKey = () => 'snowsparkle' + strength;
 }
 
 /* ------------------------------------------------------------------ */
@@ -302,13 +457,16 @@ function makeSky(moonDir) {
         float dirMask = smoothstep(0.15, 0.8, dot(normalize(vec3(d.x, 0.0, d.z)), auroraDir));
         float a1 = fbm(vec3(az * 2.2 + uTime * 0.015, el * 1.1 - uTime * 0.03, uTime * 0.02));
         float rays = fbm(vec3(az * 26.0 + a1 * 4.0, el * 1.1 + uTime * 0.02, uTime * 0.03));
-        float curtain = smoothstep(0.60, 0.80, rays) * smoothstep(0.42, 0.68, a1);
+        rays += 0.45 * fbm(vec3(az * 52.0 + a1 * 6.0, el * 2.0 - uTime * 0.015, 9.0 + uTime * 0.04));
+        float curtain = smoothstep(0.62, 0.88, rays * 0.72) * smoothstep(0.42, 0.68, a1);
         float altMask = smoothstep(0.06, 0.20, el) * smoothstep(0.62, 0.30, el);
-        vec3 auroraCol = mix(vec3(0.05, 0.55, 0.38), vec3(0.10, 0.78, 0.35), smoothstep(0.10, 0.32, el));
+        vec3 auroraCol = mix(vec3(0.04, 0.62, 0.36), vec3(0.08, 0.95, 0.30), smoothstep(0.10, 0.32, el));
         auroraCol = mix(auroraCol, vec3(0.30, 0.16, 0.50), smoothstep(0.30, 0.55, el) * 0.8);
         auroraCol *= 0.85 + 0.3 * sin(el * 34.0 + a1 * 8.0);
         float aurora = curtain * altMask * dirMask;
-        sky += auroraCol * aurora * 1.0;
+        // slow brightness billows travelling along the curtain
+        aurora *= 0.72 + 0.5 * fbm(vec3(az * 4.0 - uTime * 0.02, el * 2.5, 3.0 + uTime * 0.03));
+        sky += auroraCol * aurora * 1.15;
         // second, higher veil
         float a2 = fbm(vec3(az * 3.5 - uTime * 0.01, el * 1.8 + uTime * 0.02, 4.0 + uTime * 0.015));
         float veil = smoothstep(0.62, 0.85, a2) * smoothstep(0.28, 0.48, el) * smoothstep(0.85, 0.55, el) * dirMask;
@@ -441,7 +599,7 @@ export function buildExterior(M, envMaps, sprites) {
   embankmentTex.repeat.set(3, 3);
   const embankmentMat = new THREE.MeshStandardMaterial({
     color: 0x8a9cba, map: embankmentTex, roughness: 0.92, metalness: 0.0,
-    envMap: extEnv, envMapIntensity: 0.28,
+    envMap: extEnv, envMapIntensity: 0.28, vertexColors: true,
   });
   const foliageMat = new THREE.MeshStandardMaterial({
     color: 0x122e20, roughness: 0.9, metalness: 0, flatShading: true,
@@ -453,11 +611,15 @@ export function buildExterior(M, envMaps, sprites) {
   });
   const mountainMat = new THREE.MeshStandardMaterial({
     vertexColors: true, roughness: 0.95, metalness: 0, flatShading: true,
-    envMap: extEnv, envMapIntensity: 0.22,
+    envMap: extEnv, envMapIntensity: 0.22, fog: false,
   });
+  const ice = makeIceTextures(512);
+  ice.map.repeat.set(2, 3);
+  ice.rough.repeat.set(2, 3);
   const lakeMat = new THREE.MeshStandardMaterial({
-    color: 0x7d94b8, metalness: 1.0, roughness: 0.09,
-    envMap: extEnv, envMapIntensity: 2.4,
+    map: ice.map, roughnessMap: ice.rough,
+    color: 0xffffff, metalness: 1.0, roughness: 1.0,
+    envMap: extEnv, envMapIntensity: 2.2,
   });
   const stoneMat = new THREE.MeshStandardMaterial({
     map: makeStoneTexture(512), color: 0x9aa4b5, roughness: 0.9, metalness: 0.0,
@@ -469,6 +631,11 @@ export function buildExterior(M, envMaps, sprites) {
   const ravineDarkMat = new THREE.MeshBasicMaterial({
     map: sprites.mist, color: 0x02040a, transparent: true, opacity: 0.85, depthWrite: false,
   });
+
+  // micro-facet glints on the snow surfaces
+  addSnowSparkle(snowGroundMat, 0.5);
+  addSnowSparkle(embankmentMat, 0.65);
+  addSnowSparkle(treeSnowMat, 0.4);
 
   /* ---- sky ---- */
   const sky = makeSky(moonDir);
@@ -509,13 +676,13 @@ export function buildExterior(M, envMaps, sprites) {
   /* ---- mountain ranges (tileable, leapfrog scroll) ---- */
   const ranges = [];
   const rangeDefs = [
-    { x: 330, width: 520, height: 130, baseY: -46, seed: 3.1, segZ: 900, segX: 48 },
-    { x: -330, width: 520, height: 150, baseY: -46, seed: 8.7, segZ: 900, segX: 48 },
-    { x: 780, width: 900, height: 300, baseY: -52, seed: 15.2, segZ: 500, segX: 32 },
-    { x: -780, width: 900, height: 340, baseY: -52, seed: 21.9, segZ: 500, segX: 32 },
+    { x: 330, width: 520, height: 130, baseY: -46, seed: 3.1, segZ: 520, segX: 36 },
+    { x: -330, width: 520, height: 150, baseY: -46, seed: 8.7, segZ: 520, segX: 36 },
+    { x: 780, width: 900, height: 300, baseY: -52, seed: 15.2, segZ: 320, segX: 24 },
+    { x: -780, width: 900, height: 340, baseY: -52, seed: 21.9, segZ: 320, segX: 24 },
   ];
   for (const def of rangeDefs) {
-    const geo = makeRange(def);
+    const geo = makeRange({ ...def, centerX: def.x });
     for (let copy = 0; copy < 2; copy++) {
       const m = new THREE.Mesh(geo, mountainMat);
       m.position.x = def.x;
@@ -527,12 +694,13 @@ export function buildExterior(M, envMaps, sprites) {
 
   /* ---- forests (instanced, scrolling) ---- */
   const treeGeo = makeTreeGeometry();
-  const treeSnowGeo = makeTreeSnowGeometry();
-  const TREES = 1500;
-  const treeMesh = new THREE.InstancedMesh(treeGeo, foliageMat, TREES);
-  const treeSnowMesh = new THREE.InstancedMesh(treeSnowGeo, treeSnowMat, TREES);
+  const treeMat = new THREE.MeshStandardMaterial({
+    vertexColors: true, roughness: 0.9, metalness: 0, flatShading: true,
+    envMap: extEnv, envMapIntensity: 0.2,
+  });
+  const TREES = 1200;
+  const treeMesh = new THREE.InstancedMesh(treeGeo, treeMat, TREES);
   treeMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-  treeSnowMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   const trees = [];
   {
     let i = 0;
@@ -569,17 +737,13 @@ export function buildExterior(M, envMaps, sprites) {
     }
   }
   treeMesh.count = trees.length;
-  treeSnowMesh.count = trees.length;
   const dummy = new THREE.Object3D();
   const col = new THREE.Color();
   trees.forEach((t, i) => {
-    col.setRGB(t.tint * 0.9, t.tint, t.tint * 0.95);
+    col.setRGB(t.tint * 0.95, t.tint, t.tint * 0.97);
     treeMesh.setColorAt(i, col);
-    col.setRGB(0.92 + r() * 0.08, 0.95 + r() * 0.05, 1.0);
-    treeSnowMesh.setColorAt(i, col);
   });
   group.add(treeMesh);
-  group.add(treeSnowMesh);
 
   /* ---- telegraph poles ---- */
   const poleGeo = makePoleGeometry();
@@ -597,12 +761,19 @@ export function buildExterior(M, envMaps, sprites) {
   const embGeo = new THREE.PlaneGeometry(44, 42, 14, 14);
   embGeo.rotateX(-Math.PI / 2);
   {
-    // wind-blown drifts
+    // wind-blown drifts, with baked shading: crests brighter, hollows blue
     const p = embGeo.attributes.position;
+    const colors = new Float32Array(p.count * 3);
     for (let i = 0; i < p.count; i++) {
       const x = p.getX(i), z = p.getZ(i);
-      p.setY(i, fbm2(x * 0.12, z * 0.12, 3) * 0.22 + fbm2(x * 0.03 + 7, z * 0.03, 2) * 0.3);
+      const h = fbm2(x * 0.12, z * 0.12, 3) * 0.22 + fbm2(x * 0.03 + 7, z * 0.03, 2) * 0.3;
+      p.setY(i, h);
+      const shade = 0.82 + 0.30 * smoothstep(-0.15, 0.35, h) + 0.06 * fbm2(x * 0.4, z * 0.4, 2);
+      colors[i * 3] = shade * 0.92;
+      colors[i * 3 + 1] = shade * 0.97;
+      colors[i * 3 + 2] = shade * 1.08;
     }
+    embGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
     embGeo.computeVertexNormals();
   }
   const embData = [];
@@ -791,7 +962,7 @@ export function buildExterior(M, envMaps, sprites) {
   }
 
   /* ---- snowfall ---- */
-  const snowNear = makeSnowfall(900, new THREE.Vector3(26, 14, 44), [0.012, 0.035], 0.9, sprites.flake, 3.0);
+  const snowNear = makeSnowfall(1100, new THREE.Vector3(26, 14, 44), [0.012, 0.035], 0.9, sprites.flake, 4.0);
   const snowFar = makeSnowfall(1700, new THREE.Vector3(110, 34, 170), [0.02, 0.06], 0.4, sprites.flake, 2.0);
   group.add(snowNear);
   group.add(snowFar);
@@ -818,10 +989,8 @@ export function buildExterior(M, envMaps, sprites) {
       dummy.scale.setScalar(tr.scale);
       dummy.updateMatrix();
       treeMesh.setMatrixAt(i, dummy.matrix);
-      treeSnowMesh.setMatrixAt(i, dummy.matrix);
     }
     treeMesh.instanceMatrix.needsUpdate = true;
-    treeSnowMesh.instanceMatrix.needsUpdate = true;
 
     // poles
     for (let i = 0; i < poleData.length; i++) {
