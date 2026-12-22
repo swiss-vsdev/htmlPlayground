@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>The Midnight Express</title>
+<style>
+  :root { color-scheme: dark; }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { width: 100%; height: 100%; overflow: hidden; background: #05070f; }
+  canvas { display: block; width: 100%; height: 100%; outline: none; }
+  #loader {
+    position: fixed; inset: 0; z-index: 20; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; gap: 22px;
+    background: radial-gradient(ellipse at 50% 42%, #0d1630 0%, #070b18 55%, #04060d 100%);
+    transition: opacity 1.6s ease; 
+  }
+  #loader.done { opacity: 0; pointer-events: none; }
+  #loader h1 {
+    font-family: "Didot", "Bodoni MT", "Playfair Display", Georgia, serif;
+    font-weight: 400; font-size: clamp(28px, 4.5vw, 54px); letter-spacing: 0.22em;
+    color: #d8b36a; text-transform: uppercase; text-indent: 0.22em;
+    text-shadow: 0 0 24px rgba(216, 179, 106, 0.25);
+  }
+  #loader .rule { width: min(340px, 60vw); height: 1px; background: linear-gradient(90deg, transparent, #8a6d3b, transparent); }
+  #loader p {
+    font-family: Georgia, serif; font-style: italic; font-size: 15px;
+    color: #8fa3c8; letter-spacing: 0.08em;
+  }
+  #loader .spark { color: #d8b36a; animation: pulse 2.2s ease-in-out infinite; }
+  @keyframes pulse { 0%, 100% { opacity: 0.25; } 50% { opacity: 1; } }
+  #hint {
+    position: fixed; left: 50%; bottom: 26px; transform: translateX(-50%);
+    z-index: 10; pointer-events: none; text-align: center;
+    font-family: Georgia, serif; font-size: 13px; letter-spacing: 0.14em;
+    color: rgba(216, 190, 140, 0.85); text-shadow: 0 1px 8px rgba(0,0,0,0.8);
+    opacity: 0; transition: opacity 1.2s ease; white-space: nowrap;
+  }
+  #hint.show { opacity: 1; }
+  #hint b { color: #e8cf9a; font-weight: 400; border: 1px solid rgba(216,179,106,0.4); border-radius: 3px; padding: 1px 7px; margin: 0 3px; font-size: 11px; }
+  #fade { position: fixed; inset: 0; z-index: 15; background: #04060d; opacity: 1; pointer-events: none; transition: opacity 2.4s ease; }
+  #fade.out { opacity: 0; }
+</style>
+<script type="importmap">
+{
+  "imports": {
+    "three": "./vendor/three/three.module.js",
+    "three/addons/": "./vendor/three/addons/"
+  }
+}
+</script>
+</head>
+<body>
+  <div id="loader">
+    <h1>The Midnight Express</h1>
+    <div class="rule"></div>
+    <p>stoking the boilers &middot; lighting the lamps <span class="spark">&#10022;</span></p>
+  </div>
+  <div id="fade"></div>
+  <div id="hint"></div>
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>
