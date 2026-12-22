@@ -74,11 +74,23 @@ subtle chromatic aberration, vignette, shadow lift and fine film grain.
 
 ## Performance notes
 
-- Static carriage geometry is merged by material at load: ~1,400 meshes
-  collapse to ~70 draw calls.
-- Forests, poles and embankments are instanced; mountain ranges are tileable
-  and leapfrog-scrolled; snowfall is animated entirely on the GPU.
-- Append `?q=low` to the URL to force pixel-ratio 1 (useful on weak GPUs).
+Target: a steady 60fps on mid-range GPUs.
+
+- **Adaptive resolution** — the renderer watches frame times and steps the
+  pixel ratio between 1.5 and 0.6 to hold ~60fps, trading pixels rather than
+  visual features. Append `?fps=1` to the URL for a small fps/pixel-ratio
+  readout while tuning.
+- **No transmission pass** — glass, lampshades and wax use reflective
+  transparent materials instead of `transmission`, removing a full extra
+  scene render per frame.
+- **Throttled shadows** — shadow maps re-render every third frame; the scene
+  is nearly static so this is imperceptible.
+- **Half-resolution bloom**, static geometry merged by material (~1,400
+  meshes → ~70 draw calls), instanced forests/poles/embankments, tileable
+  leapfrog-scrolled mountains, GPU-animated snowfall.
+- Measured per frame (1280×720, interior view): **~336 draw calls and
+  ~0.9M triangles**, down from ~1,174 calls / ~4.0M triangles.
+- Append `?q=low` to force pixel-ratio 1 (useful on weak GPUs).
 
 ## Project layout
 

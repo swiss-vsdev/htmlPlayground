@@ -25,10 +25,15 @@ const renderer = new THREE.WebGLRenderer({
   powerPreference: 'high-performance',
   stencil: false,
 });
-renderer.setPixelRatio(LOW_Q ? 1 : Math.min(window.devicePixelRatio, 1.75));
+const MAX_PR = Math.min(window.devicePixelRatio || 1, 1.5);
+renderer.setPixelRatio(LOW_Q ? 1 : MAX_PR);
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+// shadows are re-rendered every few frames instead of every frame — the
+// scene is nearly static, and this removes two full scene passes per frame
+renderer.shadowMap.autoUpdate = false;
+renderer.shadowMap.needsUpdate = true;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.15;
 document.body.appendChild(renderer.domElement);
@@ -113,6 +118,55 @@ document.addEventListener('keydown', (e) => {
 });
 
 /* ------------------------------------------------------------------ */
+/*  adaptive resolution — hold 60fps by trading pixels, never visuals  */
+/* ------------------------------------------------------------------ */
+
+const PR_LEVELS = [1.5, 1.25, 1.0, 0.85, 0.7, 0.6];
+let prIndex = 0;
+while (prIndex < PR_LEVELS.length - 1 && PR_LEVELS[prIndex] > MAX_PR) prIndex++;
+const quality = { acc: 0, frames: 0, goodWindows: 0 };
+
+function applyPixelRatio() {
+  const pr = Math.min(PR_LEVELS[prIndex], MAX_PR);
+  renderer.setPixelRatio(pr);
+  onResize();
+}
+
+function adaptQuality(dt) {
+  if (LOW_Q || DEBUG_CAM) return;
+  quality.acc += dt;
+  quality.frames++;
+  if (quality.acc < 1.5) return;
+  const avg = quality.acc / quality.frames;
+  quality.acc = 0;
+  quality.frames = 0;
+  if (avg > 1 / 50 && prIndex < PR_LEVELS.length - 1) {
+    // below ~50fps: step down immediately
+    prIndex++;
+    quality.goodWindows = 0;
+    applyPixelRatio();
+  } else if (avg < 1 / 59 && prIndex > 0) {
+    // comfortably above 59fps: step back up after two good windows
+    quality.goodWindows++;
+    if (quality.goodWindows >= 2) {
+      prIndex--;
+      quality.goodWindows = 0;
+      applyPixelRatio();
+    }
+  } else {
+    quality.goodWindows = 0;
+  }
+}
+
+/* optional debug overlay: ?fps=1 */
+const fpsEl = params.get('fps') === '1' ? document.createElement('div') : null;
+if (fpsEl) {
+  fpsEl.style.cssText = 'position:fixed;left:10px;bottom:10px;z-index:30;font:11px monospace;color:#9fd;padding:4px 8px;background:rgba(0,0,0,.45);border-radius:4px;pointer-events:none';
+  document.body.appendChild(fpsEl);
+}
+let fpsAcc = 0, fpsFrames = 0;
+
+/* ------------------------------------------------------------------ */
 /*  resize                                                             */
 /* ------------------------------------------------------------------ */
 
@@ -135,6 +189,7 @@ window.addEventListener('resize', onResize);
 const clock = new THREE.Clock();
 let t = START_T;
 let firstFrame = true;
+let shadowTick = 0;
 
 function applyTrainSway(t) {
   // gentle rhythmic motion of the carriage beneath the passenger
@@ -151,8 +206,23 @@ function applyTrainSway(t) {
 
 function frame() {
   requestAnimationFrame(frame);
-  const dt = Math.min(clock.getDelta(), 0.05);
+  const rawDt = clock.getDelta();
+  const dt = Math.min(rawDt, 0.05);
   if (!FREEZE) t += dt;
+
+  adaptQuality(rawDt);
+
+  // shadow maps refresh every third frame
+  shadowTick = (shadowTick + 1) % 3;
+  if (shadowTick === 0) renderer.shadowMap.needsUpdate = true;
+
+  if (fpsEl) {
+    fpsAcc += rawDt; fpsFrames++;
+    if (fpsAcc > 0.5) {
+      fpsEl.textContent = `${(fpsFrames / fpsAcc).toFixed(0)} fps · pr ${renderer.getPixelRatio().toFixed(2)}`;
+      fpsAcc = 0; fpsFrames = 0;
+    }
+  }
 
   if (DEBUG_CAM) {
     camera.position.set(DEBUG_CAM[0], DEBUG_CAM[1], DEBUG_CAM[2]);
@@ -199,4 +269,4 @@ window.__app = {
   setShot(i) { mode = 'cinematic'; director.enabled = true; freeLook.exit(); director.goToShot(i); },
   get mode() { return mode; },
 };
-window.__debug = { scene, camera, exterior, carriage, THREE };
+window.__debug = { scene, camera, exterior, carriage, THREE, renderer };

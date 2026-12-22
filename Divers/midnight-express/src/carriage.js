@@ -1020,7 +1020,7 @@ export function buildCarriage(M) {
   spot.position.set(0, 2.9, 0);
   spot.target.position.set(0, 0, 0);
   spot.castShadow = true;
-  spot.shadow.mapSize.set(1024, 1024);
+  spot.shadow.mapSize.set(512, 512);
   spot.shadow.bias = -0.0004;
   spot.shadow.radius = 6;
   spot.shadow.camera.near = 0.5;
@@ -1036,12 +1036,8 @@ export function buildCarriage(M) {
   lights.add(moon);
   lights.add(moon.target);
 
-  // sconce fill lights (two, near the end pillars)
-  for (const s of [-1, 1]) {
-    const sl = new THREE.PointLight(0xffb45e, 1.4, 2.8, 2);
-    sl.position.set(s * 1.15, 1.95, s * 8.2);
-    lights.add(sl);
-  }
+  // sconces are emissive + glow sprites only (no per-sconce point lights:
+  // keeps the forward-renderer light loop short for 60fps)
 
   /* ---------------- update ---------------- */
   const tmpV = new THREE.Vector3();

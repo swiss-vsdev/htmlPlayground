@@ -99,10 +99,10 @@ export function buildMaterials() {
     envMapIntensity: 0.4, side: THREE.DoubleSide,
   });
   M.crystal = new THREE.MeshPhysicalMaterial({
-    color: 0xffffff, metalness: 0, roughness: 0.06,
-    transmission: 0.92, thickness: 0.35, ior: 1.52,
-    envMapIntensity: 1.4, transparent: true,
-    attenuationColor: new THREE.Color(0xdfe8ff), attenuationDistance: 2,
+    color: 0xffffff, metalness: 0, roughness: 0.05,
+    transparent: true, opacity: 0.28,
+    envMapIntensity: 2.4, clearcoat: 1.0, clearcoatRoughness: 0.06,
+    side: THREE.DoubleSide, depthWrite: false,
     specularIntensity: 1.0,
   });
   M.windowGlass = new THREE.MeshPhysicalMaterial({
@@ -114,27 +114,24 @@ export function buildMaterials() {
   M.candleWax = new THREE.MeshPhysicalMaterial({
     color: 0xf2e6c8, roughness: 0.45,
     sheen: 0.6, sheenColor: new THREE.Color(0xffe9c0), sheenRoughness: 0.5,
-    emissive: new THREE.Color(0xffb35c), emissiveIntensity: 0.12,
-    transmission: 0.25, thickness: 0.5,
+    emissive: new THREE.Color(0xffb35c), emissiveIntensity: 0.18,
   });
   M.lampshade = new THREE.MeshPhysicalMaterial({
     color: 0xf0d9a8, roughness: 0.6, side: THREE.DoubleSide,
-    transmission: 0.55, thickness: 0.8,
-    attenuationColor: new THREE.Color(0xffb45e), attenuationDistance: 0.6,
-    emissive: new THREE.Color(0xff9d45), emissiveIntensity: 0.55,
+    transparent: true, opacity: 0.88, depthWrite: false,
+    emissive: new THREE.Color(0xff9d45), emissiveIntensity: 0.8,
     envMapIntensity: 0.4,
   });
   M.lampshadeGreen = new THREE.MeshPhysicalMaterial({
     color: 0x1d5c40, roughness: 0.5, side: THREE.DoubleSide,
-    transmission: 0.35, thickness: 0.6,
-    attenuationColor: new THREE.Color(0x7fd4a0), attenuationDistance: 0.5,
-    emissive: new THREE.Color(0x2a7a4a), emissiveIntensity: 0.4,
+    transparent: true, opacity: 0.92, depthWrite: false,
+    emissive: new THREE.Color(0x2a7a4a), emissiveIntensity: 0.55,
+    envMapIntensity: 0.5,
   });
   M.stainedGlass = new THREE.MeshPhysicalMaterial({
     map: stainedGlass, emissiveMap: stainedGlass,
-    emissive: new THREE.Color(0xffffff), emissiveIntensity: 0.7,
+    emissive: new THREE.Color(0xffffff), emissiveIntensity: 0.8,
     roughness: 0.15, metalness: 0,
-    transmission: 0.25, thickness: 0.3,
     envMapIntensity: 1.0, side: THREE.DoubleSide,
   });
   M.frost = new THREE.MeshBasicMaterial({
